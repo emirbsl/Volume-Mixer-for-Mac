@@ -1,0 +1,20 @@
+# macOS & Finder
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Swift Package Manager & Build Outputs
+.build/
+.swiftpm/
+build/
+DerivedData/
+
+# Xcode User Data
+*.xcuserdata
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+
+# Editor & Environment
+.vscode/
+.idea/
