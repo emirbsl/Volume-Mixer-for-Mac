@@ -1,0 +1,38 @@
+import Foundation
+import Observation
+
+/// SwiftUI görünümleri ile ses motoru arasındaki durumu yöneten ViewModel (MVVM).
+@MainActor
+@Observable
+final class MixerViewModel {
+    private let engine: any AudioEngineProtocol
+
+    private(set) var apps: [AudioApp] = []
+    var isShowingSettings: Bool = false
+    var launchAtLoginPlaceholder: Bool = false
+
+    init(engine: any AudioEngineProtocol) {
+        self.engine = engine
+        refreshApps()
+    }
+
+    func refreshApps() {
+        apps = engine.fetchActiveApps()
+    }
+
+    func updateVolume(for pid: pid_t, to newValue: Float) {
+        engine.setVolume(newValue, for: pid)
+        refreshApps()
+    }
+
+    func toggleMute(for pid: pid_t) {
+        guard let currentApp = apps.first(where: { $0.id == pid }) else { return }
+        engine.setMuted(!currentApp.isMuted, for: pid)
+        refreshApps()
+    }
+
+    func resetAllVolumes() {
+        engine.resetAllVolumes()
+        refreshApps()
+    }
+}
