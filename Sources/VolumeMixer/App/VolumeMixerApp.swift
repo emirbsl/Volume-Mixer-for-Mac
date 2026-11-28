@@ -1,22 +1,15 @@
-import SwiftUI
+import AppKit
 
 @main
-struct VolumeMixerApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var viewModel = MixerViewModel(engine: CoreAudioEngine())
-
-    var body: some Scene {
-        MenuBarExtra {
-            MixerPopoverView(viewModel: viewModel)
-                .onAppear {
-                    appDelegate.onTerminate = {
-                        viewModel.shutdown()
-                    }
-                }
-        } label: {
-            Image(systemName: "ipod")
-                .accessibilityLabel("Volume Mixer")
+@MainActor
+enum VolumeMixerMain {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) {
+            app.run()
         }
-        .menuBarExtraStyle(.window)
     }
 }

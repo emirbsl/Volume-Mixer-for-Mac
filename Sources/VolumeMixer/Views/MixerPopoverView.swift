@@ -1,10 +1,10 @@
-import AppKit
 import SwiftUI
 
 /// Menü çubuğundaki iPod ikonuna tıklandığında açılan ana Volume Mixer paneli.
 struct MixerPopoverView: View {
     @Bindable var viewModel: MixerViewModel
-    @State private var isPopoverVisible = false
+    var onLayoutChange: (() -> Void)? = nil
+    @State private var isSettingsHovered = false
 
     var body: some View {
         Group {
@@ -14,35 +14,30 @@ struct MixerPopoverView: View {
                 mixerContent
             }
         }
-        .frame(width: 320)
-        .background(
-            ZStack {
-                VisualEffectBackground(material: .hudWindow, blendingMode: .behindWindow)
-                Color.black.opacity(0.22)
-            }
-        )
-        .preferredColorScheme(.dark)
-        .onAppear {
-            isPopoverVisible = true
-            viewModel.refreshApps()
+        .frame(width: 320, alignment: .top)
+        .fixedSize(horizontal: false, vertical: true)
+        .onChange(of: viewModel.isShowingSettings) { _, _ in
+            scheduleLayoutSync()
         }
-        .onDisappear {
-            isPopoverVisible = false
+        .onChange(of: viewModel.apps.count) { _, _ in
+            scheduleLayoutSync()
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            isPopoverVisible = true
-            viewModel.refreshApps()
+        .onChange(of: viewModel.lastErrorMessage) { _, _ in
+            scheduleLayoutSync()
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
-            isPopoverVisible = false
-        }
-        .task(id: isPopoverVisible) {
-            guard isPopoverVisible else { return }
+        .task(id: viewModel.isPopoverVisible) {
+            guard viewModel.isPopoverVisible else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled else { break }
                 viewModel.refreshApps()
             }
+        }
+    }
+
+    private func scheduleLayoutSync() {
+        Task { @MainActor in
+            onLayoutChange?()
         }
     }
 
@@ -116,13 +111,20 @@ struct MixerPopoverView: View {
             } label: {
                 Image(systemName: "gearshape")
                     .font(.system(size: 14, weight: .regular))
-                    .foregroundStyle(Color.white.opacity(0.75))
+                    .foregroundStyle(Color.white.opacity(isSettingsHovered ? 0.95 : 0.75))
+                    .frame(width: 28, height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.white.opacity(isSettingsHovered ? 0.12 : 0))
+                    )
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .onHover { isSettingsHovered = $0 }
             .help("Ayarlar")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
     }
 
     private var divider: some View {
