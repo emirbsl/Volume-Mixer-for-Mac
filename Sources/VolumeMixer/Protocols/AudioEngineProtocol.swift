@@ -5,10 +5,12 @@ import Foundation
 @MainActor
 protocol AudioEngineProtocol: AnyObject {
     var engineDisplayName: String { get }
+    var lastErrorMessage: String? { get }
     var onAppsChanged: (() -> Void)? { get set }
 
     func fetchActiveApps() -> [AudioApp]
     func setVolume(_ volume: Float, for pid: pid_t)
     func setMuted(_ isMuted: Bool, for pid: pid_t)
     func resetAllVolumes()
+    func stopAllTaps()
 }

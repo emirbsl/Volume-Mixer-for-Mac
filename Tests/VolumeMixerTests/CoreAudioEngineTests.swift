@@ -24,10 +24,45 @@ private final class StubAudioProcessProvider: AudioProcessProviderProtocol {
     }
 }
 
+@MainActor
+private final class SpyTapController: AudioTapControllerProtocol {
+    struct SyncCall: Equatable {
+        let pid: pid_t
+        let objectIDs: [UInt32]
+        let volume: Float
+    }
+
+    private(set) var activeTaps: [pid_t: [UInt32]] = [:]
+    private(set) var syncCalls: [SyncCall] = []
+    private(set) var removedPIDs: [pid_t] = []
+    private(set) var stopAllCallCount = 0
+
+    func syncTap(for pid: pid_t, processObjectIDs: [UInt32], effectiveVolume: Float) -> String? {
+        syncCalls.append(SyncCall(pid: pid, objectIDs: processObjectIDs, volume: effectiveVolume))
+        if effectiveVolume < 0.999, !processObjectIDs.isEmpty {
+            activeTaps[pid] = processObjectIDs
+        } else {
+            activeTaps.removeValue(forKey: pid)
+        }
+        return nil
+    }
+
+    func removeTap(for pid: pid_t) {
+        removedPIDs.append(pid)
+        activeTaps.removeValue(forKey: pid)
+    }
+
+    func stopAllTaps() {
+        stopAllCallCount += 1
+        activeTaps.removeAll()
+    }
+}
+
 final class CoreAudioEngineTests: XCTestCase {
     @MainActor
     func testGroupsHelperProcessesUnderSingleUserApp() {
         let provider = StubAudioProcessProvider()
+        let tapController = SpyTapController()
         provider.processes = [
             RawAudioProcess(
                 audioObjectID: 101,
@@ -49,7 +84,7 @@ final class CoreAudioEngineTests: XCTestCase {
             )
         ]
 
-        let engine = CoreAudioEngine(provider: provider)
+        let engine = CoreAudioEngine(provider: provider, tapController: tapController)
         XCTAssertTrue(provider.didStartObserving)
 
         let apps = engine.fetchActiveApps()
@@ -63,6 +98,7 @@ final class CoreAudioEngineTests: XCTestCase {
     @MainActor
     func testPreservesVolumeAndMuteStateAcrossRefreshes() {
         let provider = StubAudioProcessProvider()
+        let tapController = SpyTapController()
         provider.processes = [
             RawAudioProcess(
                 audioObjectID: 201,
@@ -75,7 +111,7 @@ final class CoreAudioEngineTests: XCTestCase {
             )
         ]
 
-        let engine = CoreAudioEngine(provider: provider)
+        let engine = CoreAudioEngine(provider: provider, tapController: tapController)
         _ = engine.fetchActiveApps()
 
         engine.setVolume(0.35, for: 6000)
@@ -105,6 +141,7 @@ final class CoreAudioEngineTests: XCTestCase {
     @MainActor
     func testSortsPlayingAppsFirstThenAlphabetically() {
         let provider = StubAudioProcessProvider()
+        let tapController = SpyTapController()
         provider.processes = [
             RawAudioProcess(
                 audioObjectID: 1,
@@ -135,7 +172,7 @@ final class CoreAudioEngineTests: XCTestCase {
             )
         ]
 
-        let engine = CoreAudioEngine(provider: provider)
+        let engine = CoreAudioEngine(provider: provider, tapController: tapController)
         let apps = engine.fetchActiveApps()
 
         XCTAssertEqual(apps.map(\.name), ["Spotify", "Discord", "Zoom"])
@@ -144,6 +181,7 @@ final class CoreAudioEngineTests: XCTestCase {
     @MainActor
     func testResetAllVolumesRestoresEveryAppTo100Percent() {
         let provider = StubAudioProcessProvider()
+        let tapController = SpyTapController()
         provider.processes = [
             RawAudioProcess(
                 audioObjectID: 1,
@@ -165,7 +203,7 @@ final class CoreAudioEngineTests: XCTestCase {
             )
         ]
 
-        let engine = CoreAudioEngine(provider: provider)
+        let engine = CoreAudioEngine(provider: provider, tapController: tapController)
         _ = engine.fetchActiveApps()
         engine.setVolume(0.25, for: 10)
         engine.setMuted(true, for: 20)
@@ -175,12 +213,14 @@ final class CoreAudioEngineTests: XCTestCase {
         let apps = engine.fetchActiveApps()
         XCTAssertEqual(apps.map(\.displayPercentage), [100, 100])
         XCTAssertTrue(apps.allSatisfy { !$0.isMuted })
+        XCTAssertGreaterThanOrEqual(tapController.stopAllCallCount, 1)
     }
 
     @MainActor
     func testReactiveCallbackUpdatesViewModelWhenProcessesChange() {
         let provider = StubAudioProcessProvider()
-        let engine = CoreAudioEngine(provider: provider)
+        let tapController = SpyTapController()
+        let engine = CoreAudioEngine(provider: provider, tapController: tapController)
         let viewModel = MixerViewModel(engine: engine)
 
         XCTAssertTrue(viewModel.apps.isEmpty)
@@ -200,5 +240,125 @@ final class CoreAudioEngineTests: XCTestCase {
 
         XCTAssertEqual(viewModel.apps.count, 1)
         XCTAssertEqual(viewModel.apps.first?.name, "Spotify")
+    }
+
+    @MainActor
+    func testLoweringVolumeStartsTapAndResettingTo100RemovesTap() {
+        let provider = StubAudioProcessProvider()
+        let tapController = SpyTapController()
+        provider.processes = [
+            RawAudioProcess(
+                audioObjectID: 55,
+                pid: 800,
+                bundleIdentifier: "com.spotify.client",
+                isRunningOutput: true,
+                resolvedAppPID: 800,
+                resolvedAppName: "Spotify",
+                resolvedBundleIdentifier: "com.spotify.client"
+            )
+        ]
+
+        let engine = CoreAudioEngine(provider: provider, tapController: tapController)
+        _ = engine.fetchActiveApps()
+
+        XCTAssertTrue(tapController.activeTaps.isEmpty)
+
+        engine.setVolume(0.4, for: 800)
+        XCTAssertEqual(tapController.activeTaps[800], [55])
+
+        engine.setVolume(1.0, for: 800)
+        XCTAssertNil(tapController.activeTaps[800])
+    }
+
+    @MainActor
+    func testMutingAndUnmutingSyncsTapGain() {
+        let provider = StubAudioProcessProvider()
+        let tapController = SpyTapController()
+        provider.processes = [
+            RawAudioProcess(
+                audioObjectID: 88,
+                pid: 900,
+                bundleIdentifier: "com.apple.Safari",
+                isRunningOutput: true,
+                resolvedAppPID: 900,
+                resolvedAppName: "Safari",
+                resolvedBundleIdentifier: "com.apple.Safari"
+            )
+        ]
+
+        let engine = CoreAudioEngine(provider: provider, tapController: tapController)
+        _ = engine.fetchActiveApps()
+        engine.setVolume(0.6, for: 900)
+        engine.setMuted(true, for: 900)
+
+        XCTAssertEqual(tapController.syncCalls.last?.volume, 0.0)
+
+        engine.setMuted(false, for: 900)
+        XCTAssertEqual(tapController.syncCalls.last?.volume, 0.6)
+    }
+
+    @MainActor
+    func testTerminatedAppRemovesActiveTap() {
+        let provider = StubAudioProcessProvider()
+        let tapController = SpyTapController()
+        provider.processes = [
+            RawAudioProcess(
+                audioObjectID: 99,
+                pid: 950,
+                bundleIdentifier: "com.spotify.client",
+                isRunningOutput: true,
+                resolvedAppPID: 950,
+                resolvedAppName: "Spotify",
+                resolvedBundleIdentifier: "com.spotify.client"
+            )
+        ]
+
+        let engine = CoreAudioEngine(provider: provider, tapController: tapController)
+        _ = engine.fetchActiveApps()
+        engine.setVolume(0.3, for: 950)
+        XCTAssertEqual(tapController.activeTaps[950], [99])
+
+        provider.processes = []
+        _ = engine.fetchActiveApps()
+
+        XCTAssertTrue(tapController.removedPIDs.contains(950))
+        XCTAssertNil(tapController.activeTaps[950])
+    }
+
+    @MainActor
+    func testNewHelperProcessUpdatesActiveTapObjectIDs() {
+        let provider = StubAudioProcessProvider()
+        let tapController = SpyTapController()
+        provider.processes = [
+            RawAudioProcess(
+                audioObjectID: 301,
+                pid: 1201,
+                bundleIdentifier: "com.google.Chrome",
+                isRunningOutput: true,
+                resolvedAppPID: 1200,
+                resolvedAppName: "Google Chrome",
+                resolvedBundleIdentifier: "com.google.Chrome"
+            )
+        ]
+
+        let engine = CoreAudioEngine(provider: provider, tapController: tapController)
+        _ = engine.fetchActiveApps()
+        engine.setVolume(0.5, for: 1200)
+        XCTAssertEqual(tapController.activeTaps[1200], [301])
+
+        provider.processes.append(
+            RawAudioProcess(
+                audioObjectID: 302,
+                pid: 1202,
+                bundleIdentifier: "com.google.Chrome.helper",
+                isRunningOutput: true,
+                resolvedAppPID: 1200,
+                resolvedAppName: "Google Chrome",
+                resolvedBundleIdentifier: "com.google.Chrome"
+            )
+        )
+        _ = engine.fetchActiveApps()
+
+        XCTAssertEqual(tapController.activeTaps[1200], [301, 302])
     }
 }
