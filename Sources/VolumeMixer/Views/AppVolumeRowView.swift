@@ -14,6 +14,7 @@ struct AppVolumeRowView: View {
         HStack(alignment: .center, spacing: 12) {
             Button(action: onToggleMute) {
                 appIconView(dimmed: isEffectivelySilent)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(app.isMuted ? "Sesi Aç" : "Sustur")

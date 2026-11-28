@@ -6,7 +6,7 @@ struct VolumeSlider: View {
 
     private let trackHeight: CGFloat = 4
     private let thumbDiameter: CGFloat = 14
-    private let hitTargetHeight: CGFloat = 20
+    private let hitTargetHeight: CGFloat = 24
 
     var body: some View {
         GeometryReader { geometry in

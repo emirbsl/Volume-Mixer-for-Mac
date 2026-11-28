@@ -9,6 +9,7 @@ final class MixerViewModel {
 
     private(set) var apps: [AudioApp] = []
     var isShowingSettings: Bool = false
+    var isPopoverVisible: Bool = false
     var launchAtLoginPlaceholder: Bool = false
 
     var engineDisplayName: String {
