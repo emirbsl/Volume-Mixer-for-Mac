@@ -1,8 +1,10 @@
+import AppKit
 import SwiftUI
 
 /// Menü çubuğundaki iPod ikonuna tıklandığında açılan ana Volume Mixer paneli.
 struct MixerPopoverView: View {
     @Bindable var viewModel: MixerViewModel
+    @State private var isPopoverVisible = false
 
     var body: some View {
         Group {
@@ -20,6 +22,28 @@ struct MixerPopoverView: View {
             }
         )
         .preferredColorScheme(.dark)
+        .onAppear {
+            isPopoverVisible = true
+            viewModel.refreshApps()
+        }
+        .onDisappear {
+            isPopoverVisible = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+            isPopoverVisible = true
+            viewModel.refreshApps()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            isPopoverVisible = false
+        }
+        .task(id: isPopoverVisible) {
+            guard isPopoverVisible else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled else { break }
+                viewModel.refreshApps()
+            }
+        }
     }
 
     private var mixerContent: some View {
@@ -27,25 +51,39 @@ struct MixerPopoverView: View {
             header
             divider
 
-            VStack(spacing: 14) {
-                ForEach(viewModel.apps) { app in
-                    AppVolumeRowView(
-                        app: app,
-                        onVolumeChange: { newValue in
-                            viewModel.updateVolume(for: app.id, to: newValue)
-                        },
-                        onToggleMute: {
-                            viewModel.toggleMute(for: app.id)
-                        }
-                    )
+            if viewModel.apps.isEmpty {
+                Color.clear
+                    .frame(height: 12)
+            } else if viewModel.apps.count > 5 {
+                ScrollView {
+                    appRowsList
                 }
+                .frame(maxHeight: 340)
+            } else {
+                appRowsList
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
 
             divider
             footer
         }
+    }
+
+    private var appRowsList: some View {
+        VStack(spacing: 14) {
+            ForEach(viewModel.apps) { app in
+                AppVolumeRowView(
+                    app: app,
+                    onVolumeChange: { newValue in
+                        viewModel.updateVolume(for: app.id, to: newValue)
+                    },
+                    onToggleMute: {
+                        viewModel.toggleMute(for: app.id)
+                    }
+                )
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
     }
 
     private var header: some View {

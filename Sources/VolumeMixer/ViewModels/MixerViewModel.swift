@@ -11,8 +11,15 @@ final class MixerViewModel {
     var isShowingSettings: Bool = false
     var launchAtLoginPlaceholder: Bool = false
 
+    var engineDisplayName: String {
+        engine.engineDisplayName
+    }
+
     init(engine: any AudioEngineProtocol) {
         self.engine = engine
+        self.engine.onAppsChanged = { [weak self] in
+            self?.refreshApps()
+        }
         refreshApps()
     }
 
