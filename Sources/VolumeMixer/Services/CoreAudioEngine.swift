@@ -1,17 +1,24 @@
 import Foundation
 
-/// Gerçek macOS uygulamalarını CoreAudio üzerinden keşfeden ve kullanıcı ayarlarını
-/// PID bazlı Hash Map'te saklayan Faz 2 ses motoru.
+/// Gerçek macOS uygulamalarını CoreAudio üzerinden keşfeden ve kullanıcı ayarlarına göre
+/// Process Tap ses yönlendirmesini yöneten Faz 3 ses motoru.
 @MainActor
 final class CoreAudioEngine: AudioEngineProtocol {
-    let engineDisplayName: String = "CoreAudio Keşif (Faz 2)"
+    let engineDisplayName: String = "CoreAudio Tap (Faz 3)"
+    private(set) var lastErrorMessage: String?
     var onAppsChanged: (() -> Void)?
 
     private let provider: any AudioProcessProviderProtocol
+    private let tapController: any AudioTapControllerProtocol
     private var volumeStateByPID: [pid_t: AppVolumeState] = [:]
+    private var audioObjectIDsByPID: [pid_t: [UInt32]] = [:]
 
-    init(provider: any AudioProcessProviderProtocol = CoreAudioProcessProvider()) {
+    init(
+        provider: any AudioProcessProviderProtocol = CoreAudioProcessProvider(),
+        tapController: any AudioTapControllerProtocol = CoreAudioTapController()
+    ) {
         self.provider = provider
+        self.tapController = tapController
         self.provider.onProcessesChanged = { [weak self] in
             self?.onAppsChanged?()
         }
@@ -50,10 +57,12 @@ final class CoreAudioEngine: AudioEngineProtocol {
             }
         }
 
-        // Kapanan uygulamaların eski PID kayıtlarını temizle (PID geri dönüşüm çakışmalarını önler)
+        // Kapanan uygulamaların eski PID kayıtlarını ve aktif tap'lerini temizle
         let activePIDs = Set(groupedByPID.keys)
         for trackedPID in volumeStateByPID.keys where !activePIDs.contains(trackedPID) {
             volumeStateByPID.removeValue(forKey: trackedPID)
+            audioObjectIDsByPID.removeValue(forKey: trackedPID)
+            tapController.removeTap(for: trackedPID)
         }
 
         var apps: [AudioApp] = []
@@ -62,6 +71,18 @@ final class CoreAudioEngine: AudioEngineProtocol {
         for entry in groupedByPID.values {
             let savedState = volumeStateByPID[entry.pid] ?? AppVolumeState()
             volumeStateByPID[entry.pid] = savedState
+            audioObjectIDsByPID[entry.pid] = entry.audioObjectIDs
+
+            let effectiveVolume = savedState.isMuted ? 0.0 : savedState.volume
+            if effectiveVolume < 0.999 {
+                if let error = tapController.syncTap(
+                    for: entry.pid,
+                    processObjectIDs: entry.audioObjectIDs,
+                    effectiveVolume: effectiveVolume
+                ) {
+                    lastErrorMessage = error
+                }
+            }
 
             apps.append(
                 AudioApp(
@@ -93,12 +114,14 @@ final class CoreAudioEngine: AudioEngineProtocol {
         var state = volumeStateByPID[pid] ?? AppVolumeState()
         state.setVolume(volume)
         volumeStateByPID[pid] = state
+        syncTap(for: pid, state: state)
     }
 
     func setMuted(_ isMuted: Bool, for pid: pid_t) {
         var state = volumeStateByPID[pid] ?? AppVolumeState()
         state.setMuted(isMuted)
         volumeStateByPID[pid] = state
+        syncTap(for: pid, state: state)
     }
 
     func resetAllVolumes() {
@@ -107,5 +130,22 @@ final class CoreAudioEngine: AudioEngineProtocol {
             state.reset()
             volumeStateByPID[pid] = state
         }
+        tapController.stopAllTaps()
+        lastErrorMessage = nil
+    }
+
+    func stopAllTaps() {
+        tapController.stopAllTaps()
+        lastErrorMessage = nil
+    }
+
+    private func syncTap(for pid: pid_t, state: AppVolumeState) {
+        let effectiveVolume = state.isMuted ? 0.0 : state.volume
+        let objectIDs = audioObjectIDsByPID[pid] ?? []
+        lastErrorMessage = tapController.syncTap(
+            for: pid,
+            processObjectIDs: objectIDs,
+            effectiveVolume: effectiveVolume
+        )
     }
 }

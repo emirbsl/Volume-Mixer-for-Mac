@@ -15,6 +15,10 @@ final class MixerViewModel {
         engine.engineDisplayName
     }
 
+    var lastErrorMessage: String? {
+        engine.lastErrorMessage
+    }
+
     init(engine: any AudioEngineProtocol) {
         self.engine = engine
         self.engine.onAppsChanged = { [weak self] in
@@ -41,5 +45,9 @@ final class MixerViewModel {
     func resetAllVolumes() {
         engine.resetAllVolumes()
         refreshApps()
+    }
+
+    func shutdown() {
+        engine.stopAllTaps()
     }
 }

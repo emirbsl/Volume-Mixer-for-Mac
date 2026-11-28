@@ -34,6 +34,13 @@ struct SettingsPanelView: View {
                         .foregroundStyle(Color.white.opacity(0.6))
                 }
 
+                if let errorMessage = viewModel.lastErrorMessage {
+                    Text(errorMessage)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.orange.opacity(0.95))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 Button {
                     viewModel.resetAllVolumes()
                 } label: {

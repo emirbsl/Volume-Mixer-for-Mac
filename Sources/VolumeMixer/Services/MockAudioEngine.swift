@@ -5,6 +5,7 @@ import Foundation
 @MainActor
 final class MockAudioEngine: AudioEngineProtocol {
     let engineDisplayName: String = "Demo Modu (Faz 1)"
+    var lastErrorMessage: String? { nil }
     var onAppsChanged: (() -> Void)?
 
     private var appsByPID: [pid_t: AudioApp]
@@ -60,6 +61,8 @@ final class MockAudioEngine: AudioEngineProtocol {
             appsByPID[pid] = app
         }
     }
+
+    func stopAllTaps() {}
 
     static let defaultApps: [AudioApp] = [
         AudioApp(
