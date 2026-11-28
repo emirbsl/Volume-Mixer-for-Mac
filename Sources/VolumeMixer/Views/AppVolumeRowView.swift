@@ -1,15 +1,19 @@
+import AppKit
 import SwiftUI
 
-/// Tek bir uygulamanın ikonunu, adını, ses kaydırıcısını ve yüzde etiketini gösterir.
+/// Tek bir uygulamanın gerçek macOS ikonunu (veya önizleme rozetini), adını,
+/// aktif ses göstergesini, ses kaydırıcısını ve yüzde etiketini gösterir.
 struct AppVolumeRowView: View {
     let app: AudioApp
     let onVolumeChange: (Float) -> Void
     let onToggleMute: () -> Void
 
     var body: some View {
+        let isEffectivelySilent = app.isMuted || app.effectiveVolume == 0
+
         HStack(alignment: .center, spacing: 12) {
             Button(action: onToggleMute) {
-                appIconBadge
+                appIconView(dimmed: isEffectivelySilent)
             }
             .buttonStyle(.plain)
             .help(app.isMuted ? "Sesi Aç" : "Sustur")
@@ -38,10 +42,24 @@ struct AppVolumeRowView: View {
         }
     }
 
-    private var appIconBadge: some View {
+    @ViewBuilder
+    private func appIconView(dimmed: Bool) -> some View {
+        if let runningIcon = NSRunningApplication(processIdentifier: app.id)?.icon {
+            Image(nsImage: runningIcon)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: 34, height: 34)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .opacity(dimmed ? 0.55 : 1.0)
+        } else {
+            mockIconBadge(dimmed: dimmed)
+        }
+    }
+
+    private func mockIconBadge(dimmed: Bool) -> some View {
         let tint = Color(hex: app.mockTintHex ?? 0x6E6E73)
         let symbol = app.mockSymbolName ?? "app.fill"
-        let isEffectivelySilent = app.isMuted || app.effectiveVolume == 0
 
         return ZStack {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -56,7 +74,7 @@ struct AppVolumeRowView: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.75)
         )
-        .opacity(isEffectivelySilent ? 0.55 : 1.0)
+        .opacity(dimmed ? 0.55 : 1.0)
     }
 }
 

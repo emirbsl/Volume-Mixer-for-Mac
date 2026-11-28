@@ -8,6 +8,8 @@ struct AudioApp: Identifiable, Equatable, Sendable {
     var volume: Float
     var isMuted: Bool
     var lastNonZeroVolume: Float
+    var audioObjectIDs: [UInt32]
+    var isPlayingAudio: Bool
     let mockSymbolName: String?
     let mockTintHex: UInt32?
 
@@ -18,6 +20,8 @@ struct AudioApp: Identifiable, Equatable, Sendable {
         volume: Float,
         isMuted: Bool = false,
         lastNonZeroVolume: Float? = nil,
+        audioObjectIDs: [UInt32] = [],
+        isPlayingAudio: Bool = false,
         mockSymbolName: String? = nil,
         mockTintHex: UInt32? = nil
     ) {
@@ -28,6 +32,8 @@ struct AudioApp: Identifiable, Equatable, Sendable {
         self.volume = clampedVolume
         self.isMuted = isMuted
         self.lastNonZeroVolume = Self.clamp(lastNonZeroVolume ?? (clampedVolume > 0 ? clampedVolume : 0.8))
+        self.audioObjectIDs = audioObjectIDs
+        self.isPlayingAudio = isPlayingAudio
         self.mockSymbolName = mockSymbolName
         self.mockTintHex = mockTintHex
     }
@@ -45,5 +51,43 @@ struct AudioApp: Identifiable, Equatable, Sendable {
     /// Ses değerini güvenli [0.0, 1.0] aralığına sınırlar.
     static func clamp(_ value: Float) -> Float {
         min(max(value, 0.0), 1.0)
+    }
+}
+
+/// Motorlar arasında tekrar etmemek için ortak ses / susturma durum yapısı.
+struct AppVolumeState: Equatable, Sendable {
+    var volume: Float
+    var isMuted: Bool
+    var lastNonZeroVolume: Float
+
+    init(volume: Float = 1.0, isMuted: Bool = false, lastNonZeroVolume: Float? = nil) {
+        let clamped = AudioApp.clamp(volume)
+        self.volume = clamped
+        self.isMuted = isMuted
+        self.lastNonZeroVolume = AudioApp.clamp(lastNonZeroVolume ?? (clamped > 0 ? clamped : 0.8))
+    }
+
+    mutating func setVolume(_ newVolume: Float) {
+        let clamped = AudioApp.clamp(newVolume)
+        volume = clamped
+        if clamped > 0 {
+            lastNonZeroVolume = clamped
+            isMuted = false
+        } else {
+            isMuted = true
+        }
+    }
+
+    mutating func setMuted(_ muted: Bool) {
+        isMuted = muted
+        if !muted && volume == 0 {
+            volume = lastNonZeroVolume > 0 ? lastNonZeroVolume : 0.5
+        }
+    }
+
+    mutating func reset() {
+        volume = 1.0
+        lastNonZeroVolume = 1.0
+        isMuted = false
     }
 }

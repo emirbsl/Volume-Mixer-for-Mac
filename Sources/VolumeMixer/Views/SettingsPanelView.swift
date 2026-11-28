@@ -29,7 +29,7 @@ struct SettingsPanelView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(Color.white.opacity(0.85))
                     Spacer()
-                    Text("Demo Modu (Faz 1)")
+                    Text(viewModel.engineDisplayName)
                         .font(.system(size: 12))
                         .foregroundStyle(Color.white.opacity(0.6))
                 }

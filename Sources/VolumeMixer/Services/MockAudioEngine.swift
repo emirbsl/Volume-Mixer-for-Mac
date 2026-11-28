@@ -4,6 +4,9 @@ import Foundation
 /// PID -> AudioApp eşlemesi için O(1) erişimli Dictionary (Hash Map) kullanır.
 @MainActor
 final class MockAudioEngine: AudioEngineProtocol {
+    let engineDisplayName: String = "Demo Modu (Faz 1)"
+    var onAppsChanged: (() -> Void)?
+
     private var appsByPID: [pid_t: AudioApp]
     private var orderedPIDs: [pid_t]
 
@@ -28,37 +31,32 @@ final class MockAudioEngine: AudioEngineProtocol {
 
     func setVolume(_ volume: Float, for pid: pid_t) {
         guard var app = appsByPID[pid] else { return }
-
-        let clamped = AudioApp.clamp(volume)
-        app.volume = clamped
-
-        if clamped > 0 {
-            app.lastNonZeroVolume = clamped
-            app.isMuted = false
-        } else {
-            app.isMuted = true
-        }
-
+        var state = AppVolumeState(volume: app.volume, isMuted: app.isMuted, lastNonZeroVolume: app.lastNonZeroVolume)
+        state.setVolume(volume)
+        app.volume = state.volume
+        app.isMuted = state.isMuted
+        app.lastNonZeroVolume = state.lastNonZeroVolume
         appsByPID[pid] = app
     }
 
     func setMuted(_ isMuted: Bool, for pid: pid_t) {
         guard var app = appsByPID[pid] else { return }
-
-        app.isMuted = isMuted
-        if !isMuted && app.volume == 0 {
-            app.volume = app.lastNonZeroVolume > 0 ? app.lastNonZeroVolume : 0.5
-        }
-
+        var state = AppVolumeState(volume: app.volume, isMuted: app.isMuted, lastNonZeroVolume: app.lastNonZeroVolume)
+        state.setMuted(isMuted)
+        app.volume = state.volume
+        app.isMuted = state.isMuted
+        app.lastNonZeroVolume = state.lastNonZeroVolume
         appsByPID[pid] = app
     }
 
     func resetAllVolumes() {
         for pid in orderedPIDs {
             guard var app = appsByPID[pid] else { continue }
-            app.volume = 1.0
-            app.lastNonZeroVolume = 1.0
-            app.isMuted = false
+            var state = AppVolumeState()
+            state.reset()
+            app.volume = state.volume
+            app.lastNonZeroVolume = state.lastNonZeroVolume
+            app.isMuted = state.isMuted
             appsByPID[pid] = app
         }
     }
@@ -70,6 +68,7 @@ final class MockAudioEngine: AudioEngineProtocol {
             bundleIdentifier: "com.spotify.client",
             volume: 0.80,
             isMuted: false,
+            isPlayingAudio: true,
             mockSymbolName: "music.note",
             mockTintHex: 0x1DB954
         ),
