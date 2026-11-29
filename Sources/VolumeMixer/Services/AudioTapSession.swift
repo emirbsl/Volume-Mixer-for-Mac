@@ -56,6 +56,7 @@ private final class TapGainState: @unchecked Sendable {
 /// Aktif bir uygulama ses musluğu oturumu için ortak soyut arayüz.
 protocol ActiveTapSessionProtocol: AnyObject {
     var processObjectIDs: [UInt32] { get }
+    var currentVolume: Float { get }
     func setTargetVolume(_ volume: Float)
     func stop()
 }
@@ -66,6 +67,7 @@ protocol ActiveTapSessionProtocol: AnyObject {
 final class AudioTapSession: ActiveTapSessionProtocol {
     let appPID: pid_t
     let processObjectIDs: [AudioObjectID]
+    private(set) var currentVolume: Float
 
     private let gainState: TapGainState
     private var tapID: AudioObjectID = AudioObjectID(kAudioObjectUnknown)
@@ -78,12 +80,19 @@ final class AudioTapSession: ActiveTapSessionProtocol {
             throw AudioTapError.emptyProcessList
         }
 
+        let clampedInitial = AudioApp.clamp(initialVolume)
         self.appPID = appPID
         self.processObjectIDs = processObjectIDs
-        self.gainState = TapGainState(initialGain: AudioDSP.perceptualGain(for: initialVolume))
+        self.currentVolume = clampedInitial
+        self.gainState = TapGainState(initialGain: AudioDSP.perceptualGain(for: clampedInitial))
 
         let outputDeviceID = try Self.fetchDefaultOutputDeviceID()
-        let outputDeviceUID = try Self.fetchDeviceUID(for: outputDeviceID)
+        guard let outputDeviceUID = Self.fetchStringProperty(
+            selector: kAudioDevicePropertyDeviceUID,
+            on: outputDeviceID
+        ) else {
+            throw AudioTapError.outputDeviceUIDUnavailable(kAudioHardwareUnspecifiedError)
+        }
         let tapInputBufferOffset = Self.fetchInputBufferCount(for: outputDeviceID)
 
         let tapDescription = CATapDescription(stereoMixdownOfProcesses: processObjectIDs)
@@ -165,7 +174,9 @@ final class AudioTapSession: ActiveTapSessionProtocol {
     }
 
     func setTargetVolume(_ volume: Float) {
-        gainState.setTargetGain(AudioDSP.perceptualGain(for: volume))
+        let clamped = AudioApp.clamp(volume)
+        currentVolume = clamped
+        gainState.setTargetGain(AudioDSP.perceptualGain(for: clamped))
     }
 
     func stop() {
@@ -191,6 +202,15 @@ final class AudioTapSession: ActiveTapSessionProtocol {
 
     // MARK: - CoreAudio Hardware Helpers
 
+    static func fetchDefaultOutputDeviceInfo() -> (id: AudioObjectID, uid: String, name: String)? {
+        guard let deviceID = try? fetchDefaultOutputDeviceID(),
+              let uid = fetchStringProperty(selector: kAudioDevicePropertyDeviceUID, on: deviceID) else {
+            return nil
+        }
+        let name = fetchStringProperty(selector: kAudioObjectPropertyName, on: deviceID) ?? "Sistem Çıkışı"
+        return (id: deviceID, uid: uid, name: name)
+    }
+
     private static func fetchDefaultOutputDeviceID() throws -> AudioObjectID {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDefaultOutputDevice,
@@ -215,23 +235,27 @@ final class AudioTapSession: ActiveTapSessionProtocol {
         return deviceID
     }
 
-    private static func fetchDeviceUID(for deviceID: AudioObjectID) throws -> String {
+    private static func fetchStringProperty(
+        selector: AudioObjectPropertySelector,
+        on objectID: AudioObjectID
+    ) -> String? {
         var address = AudioObjectPropertyAddress(
-            mSelector: kAudioDevicePropertyDeviceUID,
+            mSelector: selector,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
 
-        var uidRef: Unmanaged<CFString>?
+        var stringRef: Unmanaged<CFString>?
         var dataSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        let status = withUnsafeMutablePointer(to: &uidRef) { pointer in
-            AudioObjectGetPropertyData(deviceID, &address, 0, nil, &dataSize, pointer)
+        let status = withUnsafeMutablePointer(to: &stringRef) { pointer in
+            AudioObjectGetPropertyData(objectID, &address, 0, nil, &dataSize, pointer)
         }
 
-        guard status == noErr, let uid = uidRef?.takeRetainedValue() else {
-            throw AudioTapError.outputDeviceUIDUnavailable(status)
+        guard status == noErr, let retained = stringRef?.takeRetainedValue() else {
+            return nil
         }
-        return uid as String
+        let value = retained as String
+        return value.isEmpty ? nil : value
     }
 
     private static func fetchInputBufferCount(for deviceID: AudioObjectID) -> Int {

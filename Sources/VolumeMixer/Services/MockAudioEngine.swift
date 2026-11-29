@@ -5,6 +5,7 @@ import Foundation
 @MainActor
 final class MockAudioEngine: AudioEngineProtocol {
     let engineDisplayName: String = "Demo Modu (Faz 1)"
+    let currentOutputDeviceName: String = "MacBook Air Hoparlörleri"
     var lastErrorMessage: String? { nil }
     var onAppsChanged: (() -> Void)?
 

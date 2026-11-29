@@ -16,6 +16,10 @@ final class MixerViewModel {
         engine.engineDisplayName
     }
 
+    var currentOutputDeviceName: String {
+        engine.currentOutputDeviceName
+    }
+
     var lastErrorMessage: String? {
         engine.lastErrorMessage
     }

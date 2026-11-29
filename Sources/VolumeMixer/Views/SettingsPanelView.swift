@@ -41,6 +41,18 @@ struct SettingsPanelView: View {
                         .foregroundStyle(Color.white.opacity(0.6))
                 }
 
+                HStack(spacing: 8) {
+                    Text("Çıkış Cihazı")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.white.opacity(0.85))
+                    Spacer()
+                    Text(viewModel.currentOutputDeviceName)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.white.opacity(0.6))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+
                 if let errorMessage = viewModel.lastErrorMessage {
                     Text(errorMessage)
                         .font(.system(size: 11))
