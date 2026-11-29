@@ -5,6 +5,7 @@ import Foundation
 @MainActor
 protocol AudioEngineProtocol: AnyObject {
     var engineDisplayName: String { get }
+    var currentOutputDeviceName: String { get }
     var lastErrorMessage: String? { get }
     var onAppsChanged: (() -> Void)? { get set }
 
