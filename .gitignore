@@ -18,3 +18,7 @@ xcuserdata/
 # Editor & Environment
 .vscode/
 .idea/
+.env
+.env.local
+*.log
+
